@@ -10,14 +10,171 @@ Other services will retrieve profiles through REST APIs or consume customer-chan
 
 ## Current Progress
 
-- Spring Boot starter application runs locally.
-- A practice `GET /welcome` endpoint is implemented to return `Customer Service is running`.
-- Plain Java `Customer` and `Address` models are defined.
+- Spring Boot application runs locally.
+- A practice `GET /welcome` endpoint returns `Customer Service is running`.
+- `Customer` and `Address` are mapped as JPA entities.
 - `CustomerStatus` defines `ACTIVE`, `INACTIVE`, and `DELETED`.
-- The customer model has an initialized address collection and an `addAddress` helper that sets both sides of the relationship.
-- The generated application-context test completes successfully.
+- The `addAddress` helper maintains both sides of the relationship
+  and rejects addresses owned by another customer.
+- `CustomerRepository` extends `JpaRepository<Customer, UUID>`.
+- PostgreSQL stores customers, addresses, and customer tags.
+- Flyway manages schema creation through a versioned SQL migration.
+- Partial unique indexes enforce email and phone number uniqueness
+  among non-deleted customers and at most one primary address per customer.
+- Hibernate validates entity mappings against the database schema.
+- A repository integration test passes against a separate local
+  PostgreSQL test database, verifying a customer, primary address,
+  and tag can be saved and reloaded after clearing the persistence context.
 
-The models are not persisted yet. Business rules below are agreed design decisions, not implemented guarantees. The welcome endpoint's browser response still needs to be confirmed separately from the application-context test.
+The full customer CRUD API and remaining business rules are still
+in development. Testcontainers testing is deferred until Docker is installed.
+
+## Local Database Setup
+
+### Prerequisites
+
+- Java 17
+- PostgreSQL 17
+- pgAdmin or another PostgreSQL client
+
+The commands below assume your terminal is in the application directory
+containing `pom.xml`, `mvnw`, and `mvnw.cmd`.
+
+### Create the Databases
+
+Using a PostgreSQL administrator connection in pgAdmin:
+
+1. Create a login role named `customer_app` with a password.
+2. Create a database named `customer_service`, owned by `customer_app`.
+3. Create a database named `customer_service_test`, also owned by
+   `customer_app`.
+
+Leave both databases empty. Flyway creates the tables automatically.
+
+The local configuration uses PostgreSQL on port `5433`. Adjust the
+connection URLs if your installation uses another port.
+
+### Configure the Application
+
+`src/main/resources/application.properties` contains:
+
+```properties
+spring.application.name=customer-service
+spring.datasource.url=${DB_URL:jdbc:postgresql://localhost:5433/customer_service}
+spring.datasource.username=${DB_USERNAME:customer_app}
+spring.datasource.password=${DB_PASSWORD}
+spring.jpa.hibernate.ddl-auto=validate
+```
+
+Set `DB_PASSWORD` to the password for the `customer_app` role.
+
+In IntelliJ:
+
+1. Open **Run → Edit Configurations**.
+2. Select **CustomerServiceApplication**.
+3. Open **Environment variables**, using **Modify options** if needed.
+4. Add `DB_PASSWORD` and its value.
+5. Apply the changes and run the application.
+
+Do not commit database passwords or run configurations containing them.
+
+### Run from a Terminal
+
+Set `DB_PASSWORD` in the terminal environment before running these commands.
+
+Windows PowerShell:
+
+```powershell
+.\mvnw.cmd spring-boot:run
+```
+
+macOS or Linux:
+
+```bash
+./mvnw spring-boot:run
+```
+
+The application listens on port `8080` by default.
+
+## Database Migrations
+
+Flyway applies SQL migrations from:
+
+```text
+src/main/resources/db/migration
+```
+
+`V1__create_customer_schema.sql` creates the `customers`, `addresses`,
+and `customer_tags` tables, including constraints and indexes.
+
+Flyway records applied migrations in `flyway_schema_history`.
+Hibernate uses `ddl-auto=validate` to check entity mappings without
+creating or modifying the schema.
+
+Once a migration has been applied, add subsequent schema changes in a
+new migration, such as `V2__add_customer_field.sql`, rather than editing
+the applied migration.
+
+## Running the Repository Integration Test
+
+The repository test uses the `test` profile and a separate database:
+
+```properties
+spring.datasource.url=jdbc:postgresql://localhost:5433/customer_service_test
+spring.datasource.username=customer_app
+spring.datasource.password=${DB_PASSWORD}
+spring.jpa.hibernate.ddl-auto=validate
+spring.flyway.enabled=true
+```
+
+These settings are stored in:
+
+```text
+src/test/resources/application-test.properties
+```
+
+Before running the test:
+
+1. Start PostgreSQL.
+2. Confirm `customer_service_test` exists and is owned by `customer_app`.
+3. Set `DB_PASSWORD` in the test's JUnit run configuration.
+   Application run-configuration variables do not automatically carry
+   over to JUnit configurations.
+
+Run `CustomerRepositoryTest` in IntelliJ, or use a terminal with
+`DB_PASSWORD` set.
+
+Windows PowerShell:
+
+```powershell
+.\mvnw.cmd "-Dtest=CustomerRepositoryTest" test
+```
+
+macOS or Linux:
+
+```bash
+./mvnw -Dtest=CustomerRepositoryTest test
+```
+
+The test saves a customer with a primary address and a tag, flushes
+the changes, clears the persistence context, and reloads the customer
+to verify the stored values and relationships.
+
+Test data is rolled back after each test. Flyway's schema changes remain.
+Testcontainers support is planned after Docker is installed.
+
+## Index Design
+
+| Index or key | Purpose |
+|---|---|
+| Unique email index for non-deleted customers | Prevents duplicate emails among `ACTIVE` and `INACTIVE` customers while allowing reuse after deletion. |
+| Unique phone number index for non-deleted customers | Prevents duplicate phone numbers among non-deleted customers while allowing reuse after deletion. |
+| Index on `addresses.customer_id` | Supports looking up all addresses belonging to a customer. |
+| Unique index on `addresses.customer_id` where `primary_indicator = TRUE` | Enforces at most one primary address per customer. It does not enforce at least one. |
+| Composite primary key on `customer_tags(customer_id, tag)` | Prevents duplicate tags for the same customer and supports looking up their tags. |
+
+Unique indexes enforce their rules even when concurrent requests
+attempt to save conflicting data.
 
 ## Planned Features
 
