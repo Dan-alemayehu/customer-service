@@ -76,4 +76,57 @@ public class CustomerRepositoryTest {
 
     }
 
+    @Test
+    void mergesAddressChangesWhenSavingDetachedCustomer() {
+        // Arrange: save a customer with an address.
+        Customer customer = new Customer();
+        customer.setFirstName("Bob");
+        customer.setLastName("Smith");
+        customer.setEmail("bob.merge@example.com");
+        customer.setPhoneNumber("2025550123");
+        customer.setDateOfBirth(LocalDate.of(1980, 1, 1));
+
+        Instant now = Instant.now();
+        customer.setCreatedAt(now);
+        customer.setUpdatedAt(now);
+        customer.setCustomerStatus(ACTIVE);
+        customer.setPreferredTimeZone("America/New_York");
+        customer.setLanguage("English");
+        customer.setMarketingOptIn(false);
+
+        Address address = new Address();
+        address.setAddressLine1("123 Main St");
+        address.setCity("New York");
+        address.setState("NY");
+        address.setPostalCode("10001");
+        address.setCountryCode("US");
+        address.setPrimaryIndicator(true);
+
+        customer.addAddress(address);
+        customerRepository.saveAndFlush(customer);
+
+        // Detach both objects so Hibernate stops tracking their changes.
+        entityManager.clear();
+
+        // Act: modify the detached address and save through the customer.
+        address.setCity("Albany");
+        address.setPostalCode("12207");
+        customerRepository.saveAndFlush(customer);
+
+        // Reload from PostgreSQL instead of inspecting managed objects.
+        entityManager.clear();
+
+        Customer reloaded = customerRepository.findById(customer.getId())
+                .orElseThrow();
+
+        assertEquals(1, reloaded.getAddresses().size());
+
+        Address reloadedAddress = reloaded.getAddresses().iterator().next();
+
+        assertEquals(address.getId(), reloadedAddress.getId());
+        assertEquals("Albany", reloadedAddress.getCity());
+        assertEquals("12207", reloadedAddress.getPostalCode());
+        assertEquals(reloaded.getId(), reloadedAddress.getCustomer().getId());
+    }
+
 }

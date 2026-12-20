@@ -49,7 +49,10 @@ public class Customer {
     )
     @Column(name = "tag", nullable = false)
     private Set<String> tags = new HashSet<>();
-    @OneToMany(mappedBy = "customer", cascade = CascadeType.PERSIST)
+    @OneToMany(
+            mappedBy = "customer",
+            cascade = {CascadeType.PERSIST, CascadeType.MERGE}
+    )
     private Collection<Address> addresses = new ArrayList<>();
 
 //Helper methods
